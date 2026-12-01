@@ -8,7 +8,7 @@ using System.Text;
 
 namespace OffClock
 {
-    // Saved by name, and the settings combo uses the index: only append.
+    // Saved settings can contain names or numbers. Keep the existing values for supported themes.
     internal enum ClockTheme
     {
         Dark,
@@ -17,12 +17,7 @@ namespace OffClock
         Ocean,
         Forest,
         Sunset,
-        Cat,
-        Bear,
-        Rabbit,
-        Penguin,
-        Chick,
-        Pikachu,
+        Pikachu = 11,
         Doraemon,
         ShinChan,
         SpongeBob,

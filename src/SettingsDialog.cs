@@ -36,7 +36,7 @@ namespace OffClock
         public Func<Color, Color?> PickProgressColor { get; set; }
         public int SelectedTransparency { get { return transparency.Value; } }
         public bool ShowProgress { get { return progress.Checked; } }
-        public ClockTheme SelectedTheme { get { return (ClockTheme)theme.SelectedIndex; } }
+        public ClockTheme SelectedTheme { get { return ThemeOptions[Math.Max(0, theme.SelectedIndex)].Key; } }
         public Color SelectedProgressColor { get { return progressColor; } }
 
         public static readonly string[] DisplayLabels =
@@ -44,10 +44,19 @@ namespace OffClock
             "시:분:초.밀리초", "시간만", "분만", "초만", "밀리초만", "2진수", "8진수", "16진수", "오늘 급여", "월급날 D-day"
         };
 
-        public static readonly string[] ThemeLabels =
+        public static readonly KeyValuePair<ClockTheme, string>[] ThemeOptions =
         {
-            "다크", "라이트", "벚꽃", "바다", "숲", "노을", "고양이", "곰", "토끼", "펭귄", "병아리",
-            "피카츄", "도라에몽", "짱구", "스폰지밥", "숲의 모험"
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Dark, "다크"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Light, "라이트"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Sakura, "벚꽃"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Ocean, "바다"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Forest, "숲"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Sunset, "노을"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Pikachu, "피카츄"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.Doraemon, "도라에몽"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.ShinChan, "짱구"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.SpongeBob, "스폰지밥"),
+            new KeyValuePair<ClockTheme, string>(ClockTheme.ForestAdventure, "숲의 모험")
         };
 
         public ClockSettingsDialog(ClockSettings settings, Icon icon, bool registeredAtLogin = false)
@@ -135,8 +144,8 @@ namespace OffClock
             var monitor = AddDropDown(displayPage, "Monitor", "표시할 모니터", 52);
             PopulateMonitors(monitor, settings.Monitor);
             theme = AddDropDown(displayPage, "Theme", "테마", 90);
-            theme.Items.AddRange(ThemeLabels);
-            theme.SelectedIndex = (int)settings.Theme;
+            theme.Items.AddRange(ThemeOptions.Select(option => option.Value).ToArray());
+            theme.SelectedIndex = Math.Max(0, Array.FindIndex(ThemeOptions, option => option.Key == settings.Theme));
             var transparencyLabel = new Label { Text = "투명도", AutoSize = true, Location = new Point(12, 137) };
             transparency = new TrackBar
             {
