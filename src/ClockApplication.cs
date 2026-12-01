@@ -152,12 +152,9 @@ namespace OffClock
                 displayMenu.DropDownItems.Add(ClockSettingsDialog.DisplayLabels[i], null,
                     delegate { ApplyFromMenu(settings.WithDisplay(mode)); });
             }
-            for (int i = 0; i < ClockSettingsDialog.ThemeLabels.Length; i++)
-            {
-                ClockTheme choice = (ClockTheme)i;
-                themeMenu.DropDownItems.Add(ClockSettingsDialog.ThemeLabels[i], null,
-                    delegate { ApplyFromMenu(settings.WithTheme(choice)); });
-            }
+            foreach (var option in ClockSettingsDialog.ThemeOptions)
+                themeMenu.DropDownItems.Add(option.Value, null,
+                    delegate { ApplyFromMenu(settings.WithTheme(option.Key)); });
             stripVisibility.Click += delegate { TogglePaused(); };
             stripMenu.Items.Add(displayMenu);
             stripMenu.Items.Add(themeMenu);
@@ -182,7 +179,7 @@ namespace OffClock
                     ((DisplayMode)i != DisplayMode.Payday || settings.Payday > 0);
             }
             for (int i = 0; i < themeMenu.DropDownItems.Count; i++)
-                ((ToolStripMenuItem)themeMenu.DropDownItems[i]).Checked = i == (int)settings.Theme;
+                ((ToolStripMenuItem)themeMenu.DropDownItems[i]).Checked = ClockSettingsDialog.ThemeOptions[i].Key == settings.Theme;
             RefreshTodayMenus();
         }
 

@@ -199,7 +199,7 @@ namespace OffClock
                         "Default appearance controls");
                     string[] themeLabels =
                     {
-                        "다크", "라이트", "벚꽃", "바다", "숲", "노을", "고양이", "곰", "토끼", "펭귄", "병아리",
+                        "다크", "라이트", "벚꽃", "바다", "숲", "노을",
                         "피카츄", "도라에몽", "짱구", "스폰지밥", "숲의 모험"
                     };
                     Require(theme.Items.Count == themeLabels.Length, "Theme combo must list every theme");
@@ -303,6 +303,17 @@ namespace OffClock
                     Require(File.ReadAllLines(path)[7] == mascotTheme.ToString() && store.Load().Theme == mascotTheme,
                         mascotTheme + " must round-trip by name in settings");
                 }
+                string[] removedThemes = { "Cat", "Bear", "Rabbit", "Penguin", "Chick", "6", "7", "8", "9", "10" };
+                string[] compatibilityLines = File.ReadAllLines(path);
+                foreach (string removedTheme in removedThemes)
+                {
+                    compatibilityLines[7] = removedTheme;
+                    File.WriteAllLines(path, compatibilityLines);
+                    Require(store.Load().Theme == ClockTheme.Dark, removedTheme + " must fall back to the default theme");
+                }
+                compatibilityLines[7] = "11";
+                File.WriteAllLines(path, compatibilityLines);
+                Require(store.Load().Theme == ClockTheme.Pikachu, "Existing numeric character theme must still load");
             }
             finally { File.Delete(path); }
         }
@@ -334,7 +345,6 @@ namespace OffClock
 
         private static readonly ClockTheme[] MascotThemes =
         {
-            ClockTheme.Cat, ClockTheme.Bear, ClockTheme.Rabbit, ClockTheme.Penguin, ClockTheme.Chick,
             ClockTheme.Pikachu, ClockTheme.Doraemon, ClockTheme.ShinChan, ClockTheme.SpongeBob, ClockTheme.ForestAdventure
         };
 
@@ -347,7 +357,7 @@ namespace OffClock
             };
             var expectedThemes = standardThemes.Concat(MascotThemes).ToArray();
             Require(themes.SequenceEqual(expectedThemes) && expectedThemes.Select(theme => (int)theme)
-                .SequenceEqual(Enumerable.Range(0, expectedThemes.Length)),
+                .SequenceEqual(Enumerable.Range(0, standardThemes.Length).Concat(Enumerable.Range(11, MascotThemes.Length))),
                 "Theme enum order");
             ClockPalette dark = ClockPalette.For(ClockTheme.Dark);
             ClockPalette light = ClockPalette.For(ClockTheme.Light);
@@ -470,14 +480,14 @@ namespace OffClock
             var store = new SettingsFile(path);
             Color custom = Color.FromArgb(18, 52, 86);
             int customArgb = Color.FromArgb(255, 18, 52, 86).ToArgb();
-            int rabbitNormal = ClockPalette.For(ClockTheme.Rabbit).Normal.ToArgb();
+            int pikachuNormal = ClockPalette.For(ClockTheme.Pikachu).Normal.ToArgb();
             try
             {
                 var previews = new List<Tuple<int, bool, ClockTheme, int>>();
                 Color requested = Color.Empty;
                 using (var dialog = new ClockSettingsDialog(ClockSettings.Default, null))
                 {
-                    var theme = (ComboBox)dialog.Controls["Theme"];
+                    var theme = (ComboBox)dialog.Controls.Find("Theme", true).Single();
                     var showProgress = (CheckBox)dialog.Controls["ShowProgress"];
                     var pick = (Button)dialog.Controls["ProgressColor"];
                     var reset = (Button)dialog.Controls["ResetProgressColor"];
@@ -491,29 +501,29 @@ namespace OffClock
                     dialog.StoreSettings = store.Save;
                     dialog.Shown += delegate
                     {
-                        theme.SelectedIndex = (int)ClockTheme.Rabbit;
-                        Require(previews.Count == 1 && swatch.BackColor.ToArgb() == rabbitNormal,
+                        theme.SelectedIndex = theme.Items.IndexOf("피카츄");
+                        Require(previews.Count == 1 && swatch.BackColor.ToArgb() == pikachuNormal,
                             "Swatch follows the theme while no custom color is set");
 
                         dialog.PickProgressColor = delegate(Color shown) { requested = shown; return null; };
                         pick.PerformClick();
-                        Require(requested.ToArgb() == rabbitNormal && previews.Count == 1 &&
-                            dialog.SelectedProgressColor.IsEmpty && swatch.BackColor.ToArgb() == rabbitNormal,
+                        Require(requested.ToArgb() == pikachuNormal && previews.Count == 1 &&
+                            dialog.SelectedProgressColor.IsEmpty && swatch.BackColor.ToArgb() == pikachuNormal,
                             "Cancelling the picker must change nothing and fire no preview");
 
                         dialog.PickProgressColor = delegate(Color shown) { requested = shown; return custom; };
                         pick.PerformClick();
-                        Require(requested.ToArgb() == rabbitNormal && previews.Count == 2 &&
+                        Require(requested.ToArgb() == pikachuNormal && previews.Count == 2 &&
                             dialog.SelectedProgressColor.ToArgb() == customArgb && swatch.BackColor.ToArgb() == customArgb &&
                             reset.Enabled &&
-                            previews[1].Equals(Tuple.Create(0, true, ClockTheme.Rabbit, customArgb)),
+                            previews[1].Equals(Tuple.Create(0, true, ClockTheme.Pikachu, customArgb)),
                             "Picking a color must update the swatch and preview it");
 
-                        theme.SelectedIndex = (int)ClockTheme.Penguin;
+                        theme.SelectedIndex = theme.Items.IndexOf("도라에몽");
                         Require(previews.Count == 3 && swatch.BackColor.ToArgb() == customArgb &&
-                            previews[2].Equals(Tuple.Create(0, true, ClockTheme.Penguin, customArgb)),
+                            previews[2].Equals(Tuple.Create(0, true, ClockTheme.Doraemon, customArgb)),
                             "A custom color must survive a theme change");
-                        theme.SelectedIndex = (int)ClockTheme.Rabbit;
+                        theme.SelectedIndex = theme.Items.IndexOf("피카츄");
 
                         showProgress.Checked = false;
                         Require(!pick.Enabled && !reset.Enabled, "Color buttons are disabled while the progress bar is hidden");
@@ -526,19 +536,19 @@ namespace OffClock
                 string[] lines = File.ReadAllLines(path);
                 Require(lines.Length == 13 && lines[11] == "#123456", "Custom progress color must be saved as #RRGGBB");
                 ClockSettings saved = store.Load();
-                Require(saved.Theme == ClockTheme.Rabbit && saved.ProgressColor.ToArgb() == customArgb,
+                Require(saved.Theme == ClockTheme.Pikachu && saved.ProgressColor.ToArgb() == customArgb,
                     "Character theme and custom color must round trip");
 
                 bool storeCalled = false;
                 var secondPreviews = new List<Tuple<int, bool, ClockTheme, int>>();
                 using (var dialog = new ClockSettingsDialog(saved, null))
                 {
-                    var theme = (ComboBox)dialog.Controls["Theme"];
+                    var theme = (ComboBox)dialog.Controls.Find("Theme", true).Single();
                     var showProgress = (CheckBox)dialog.Controls["ShowProgress"];
                     var pick = (Button)dialog.Controls["ProgressColor"];
                     var reset = (Button)dialog.Controls["ResetProgressColor"];
                     var swatch = (Label)dialog.Controls["ProgressColorSwatch"];
-                    Require(theme.SelectedIndex == (int)ClockTheme.Rabbit && swatch.BackColor.ToArgb() == customArgb &&
+                    Require(dialog.SelectedTheme == ClockTheme.Pikachu && swatch.BackColor.ToArgb() == customArgb &&
                         dialog.SelectedProgressColor.ToArgb() == customArgb, "Reopening must show the saved color");
                     dialog.PreviewAppearance = (value, visible, selected, barColor) =>
                         secondPreviews.Add(Tuple.Create(value, visible, selected, barColor.ToArgb()));
@@ -547,9 +557,9 @@ namespace OffClock
                     {
                         Require(pick.Enabled && reset.Enabled, "Saved custom color enables both buttons");
                         reset.PerformClick();
-                        Require(dialog.SelectedProgressColor.IsEmpty && swatch.BackColor.ToArgb() == rabbitNormal &&
+                        Require(dialog.SelectedProgressColor.IsEmpty && swatch.BackColor.ToArgb() == pikachuNormal &&
                             !reset.Enabled && secondPreviews.Count == 1 &&
-                            secondPreviews[0].Equals(Tuple.Create(0, true, ClockTheme.Rabbit, Color.Empty.ToArgb())),
+                            secondPreviews[0].Equals(Tuple.Create(0, true, ClockTheme.Pikachu, Color.Empty.ToArgb())),
                             "Reset must return to the theme color and preview it");
                         showProgress.Checked = false;
                         Require(!pick.Enabled && !reset.Enabled, "Buttons disabled while progress is hidden");
@@ -572,7 +582,7 @@ namespace OffClock
                     Require(dialog.ShowDialog() == DialogResult.OK, "Save after reset did not close settings");
                 }
                 Require(store.Load().ProgressColor.IsEmpty && File.ReadAllLines(path)[11] == "Theme" &&
-                    store.Load().Theme == ClockTheme.Rabbit, "Reset then Save must store the theme default");
+                    store.Load().Theme == ClockTheme.Pikachu, "Reset then Save must store the theme default");
             }
             finally { File.Delete(path); }
         }
