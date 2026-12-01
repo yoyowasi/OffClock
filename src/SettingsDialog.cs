@@ -46,7 +46,8 @@ namespace OffClock
 
         public static readonly string[] ThemeLabels =
         {
-            "다크", "라이트", "벚꽃", "바다", "숲", "노을", "고양이", "곰", "토끼", "펭귄", "병아리"
+            "다크", "라이트", "벚꽃", "바다", "숲", "노을", "고양이", "곰", "토끼", "펭귄", "병아리",
+            "피카츄", "도라에몽", "짱구", "스폰지밥", "숲의 모험"
         };
 
         public ClockSettingsDialog(ClockSettings settings, Icon icon, bool registeredAtLogin = false)

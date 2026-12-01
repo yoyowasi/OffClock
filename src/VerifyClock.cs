@@ -197,7 +197,11 @@ namespace OffClock
                     Require(transparency.Minimum == 0 && transparency.Maximum == 70 && transparency.Value == 0 &&
                         showProgress.Checked && !notifyAtEnd.Checked && theme.SelectedIndex == (int)ClockTheme.Dark,
                         "Default appearance controls");
-                    string[] themeLabels = { "다크", "라이트", "벚꽃", "바다", "숲", "노을", "고양이", "곰", "토끼", "펭귄", "병아리" };
+                    string[] themeLabels =
+                    {
+                        "다크", "라이트", "벚꽃", "바다", "숲", "노을", "고양이", "곰", "토끼", "펭귄", "병아리",
+                        "피카츄", "도라에몽", "짱구", "스폰지밥", "숲의 모험"
+                    };
                     Require(theme.Items.Count == themeLabels.Length, "Theme combo must list every theme");
                     for (int i = 0; i < themeLabels.Length; i++)
                         Require(theme.Items[i].ToString() == themeLabels[i], "Theme label " + i);
@@ -293,6 +297,12 @@ namespace OffClock
                         "Cancel should close the dialog without committing changes");
                 }
                 Require(store.Load().Theme == ClockTheme.Light, "Cancel must keep the saved theme");
+                foreach (ClockTheme mascotTheme in MascotThemes)
+                {
+                    store.Save(new ClockSettings(ClockSettings.Default.Schedule, DisplayMode.Clock, theme: mascotTheme));
+                    Require(File.ReadAllLines(path)[7] == mascotTheme.ToString() && store.Load().Theme == mascotTheme,
+                        mascotTheme + " must round-trip by name in settings");
+                }
             }
             finally { File.Delete(path); }
         }
@@ -322,11 +332,22 @@ namespace OffClock
             return palette.Normal;
         }
 
+        private static readonly ClockTheme[] MascotThemes =
+        {
+            ClockTheme.Cat, ClockTheme.Bear, ClockTheme.Rabbit, ClockTheme.Penguin, ClockTheme.Chick,
+            ClockTheme.Pikachu, ClockTheme.Doraemon, ClockTheme.ShinChan, ClockTheme.SpongeBob, ClockTheme.ForestAdventure
+        };
+
         private static void VerifyThemes()
         {
             var themes = (ClockTheme[])Enum.GetValues(typeof(ClockTheme));
-            Require(themes.Length == 11 && (int)ClockTheme.Dark == 0 && (int)ClockTheme.Light == 1 &&
-                (int)ClockTheme.Sakura == 2 && (int)ClockTheme.Cat == 6 && (int)ClockTheme.Chick == 10,
+            var standardThemes = new[]
+            {
+                ClockTheme.Dark, ClockTheme.Light, ClockTheme.Sakura, ClockTheme.Ocean, ClockTheme.Forest, ClockTheme.Sunset
+            };
+            var expectedThemes = standardThemes.Concat(MascotThemes).ToArray();
+            Require(themes.SequenceEqual(expectedThemes) && expectedThemes.Select(theme => (int)theme)
+                .SequenceEqual(Enumerable.Range(0, expectedThemes.Length)),
                 "Theme enum order");
             ClockPalette dark = ClockPalette.For(ClockTheme.Dark);
             ClockPalette light = ClockPalette.For(ClockTheme.Light);
@@ -338,7 +359,6 @@ namespace OffClock
             Require(light.Background.ToArgb() == Color.FromArgb(246, 248, 251).ToArgb() &&
                 light.Urgent.ToArgb() == Color.FromArgb(181, 30, 54).ToArgb(), "Light palette is unchanged");
 
-            var characters = new[] { ClockTheme.Cat, ClockTheme.Bear, ClockTheme.Rabbit, ClockTheme.Penguin, ClockTheme.Chick };
             var backgrounds = new HashSet<int>();
             Color custom = Color.FromArgb(18, 52, 86);
             var states = new[]
@@ -396,7 +416,7 @@ namespace OffClock
                             if (running.GetPixel(x, y).ToArgb() != palette.Background.ToArgb()) drawn++;
                         }
                     Require(different > 0, theme + " icon must look different when finished");
-                    if (Array.IndexOf(characters, theme) >= 0)
+                    if (Array.IndexOf(MascotThemes, theme) >= 0)
                     {
                         Require(drawn > 0, theme + " must draw a mascot in the icon area");
                         VerifyMascotStages(strip, theme);
@@ -1392,7 +1412,7 @@ namespace OffClock
                 strip.DrawToBitmap(bitmap, strip.ClientRectangle);
                 Require(bitmap.GetPixel(20, 28).ToArgb() == light.Soon.ToArgb(), "Light theme Lunch target uses Soon");
 
-                foreach (ClockTheme theme in new[] { ClockTheme.Cat, ClockTheme.Bear, ClockTheme.Rabbit, ClockTheme.Penguin, ClockTheme.Chick })
+                foreach (ClockTheme theme in MascotThemes)
                 {
                     strip.SetAppearance(0, true, theme);
                     strip.Display(new Countdown(TimeSpan.FromMinutes(5), 0.5, CountdownTarget.Lunch), DisplayMode.Clock);

@@ -21,7 +21,12 @@ namespace OffClock
         Bear,
         Rabbit,
         Penguin,
-        Chick
+        Chick,
+        Pikachu,
+        Doraemon,
+        ShinChan,
+        SpongeBob,
+        ForestAdventure
     }
 
     internal enum DisplayMode
