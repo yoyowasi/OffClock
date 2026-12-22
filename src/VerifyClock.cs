@@ -39,7 +39,20 @@ namespace OffClock
                 VerifyLunchNotice();
                 VerifyMilestones();
                 VerifyLunchStrip();
-                Console.WriteLine("Verified countdown, lunch break, settings, placement, power-resume messages, appearance, and silent notifications.");
+                VerifyWorkWeek();
+                VerifyHolidays(args[0]);
+                VerifyWorkCalendar();
+                VerifyDayOffCountdown();
+                VerifyOvertime();
+                VerifyHalfDays();
+                VerifyTodayOverride();
+                VerifyPayday();
+                VerifyReminderParsing(args[0]);
+                VerifyReminderTimes();
+                VerifyCalendarSettings(args[0]);
+                VerifyCalendarDialog();
+                VerifyRegressions();
+                Console.WriteLine("Verified countdown, lunch break, work calendar, reminders, settings, placement, power-resume messages, appearance, and silent notifications.");
                 return 0;
             }
             catch (Exception error)
@@ -47,6 +60,26 @@ namespace OffClock
                 Console.Error.WriteLine(error);
                 return 1;
             }
+        }
+
+        // Settings controls sit on tab pages, so look them up through the whole tree.
+        private static T Find<T>(Form dialog, string name) where T : Control
+        {
+            return (T)dialog.Controls.Find(name, true).Single();
+        }
+
+        // PerformClick is ignored for a control on a hidden tab page: show its tab first.
+        private static void Click(Button button)
+        {
+            var page = button.Parent as TabPage;
+            if (page != null) ((TabControl)page.Parent).SelectedTab = page;
+            Require(button.CanSelect, button.Name + " must be clickable");
+            button.PerformClick();
+        }
+
+        private static string NormalizeLines(string text)
+        {
+            return text.Trim().Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", Environment.NewLine);
         }
 
         private static void VerifyLoginStartup(string folder)
@@ -62,7 +95,7 @@ namespace OffClock
                     dialog.StoreSettings = delegate { startup.Save(dialog.StartAtLogin, delegate { }); };
                     dialog.Shown += delegate
                     {
-                        ((CheckBox)dialog.Controls["StartAtLogin"]).Checked = true;
+                        (Find<CheckBox>(dialog, "StartAtLogin")).Checked = true;
                         dialog.AcceptButton.PerformClick();
                     };
                     Require(dialog.ShowDialog() == DialogResult.OK && startup.Registered, "Register on Save");
@@ -85,7 +118,7 @@ namespace OffClock
                     dialog.StoreSettings = delegate { throw new InvalidOperationException("Cancel saved"); };
                     dialog.Shown += delegate
                     {
-                        ((CheckBox)dialog.Controls["StartAtLogin"]).Checked = false;
+                        (Find<CheckBox>(dialog, "StartAtLogin")).Checked = false;
                         dialog.CancelButton.PerformClick();
                     };
                     Require(dialog.ShowDialog() == DialogResult.Cancel && startup.Registered, "Cancel kept startup");
@@ -184,14 +217,14 @@ namespace OffClock
                 Screen target = FirstSecondary() ?? Screen.PrimaryScreen;
                 using (var dialog = new ClockSettingsDialog(legacy, null))
                 {
-                    var display = (ComboBox)dialog.Controls["DisplayMode"];
-                    var monitor = (ComboBox)dialog.Controls["Monitor"];
-                    var theme = (ComboBox)dialog.Controls["Theme"];
-                    var transparency = (TrackBar)dialog.Controls["Transparency"];
-                    var showProgress = (CheckBox)dialog.Controls["ShowProgress"];
-                    var notifyAtEnd = (CheckBox)dialog.Controls["NotifyAtEnd"];
-                    Require(display.Items.Count == 9 && display.SelectedIndex == 0 &&
-                        display.Items[1].ToString() == "시간만", "Format selector");
+                    var display = Find<ComboBox>(dialog, "DisplayMode");
+                    var monitor = Find<ComboBox>(dialog, "Monitor");
+                    var theme = Find<ComboBox>(dialog, "Theme");
+                    var transparency = Find<TrackBar>(dialog, "Transparency");
+                    var showProgress = Find<CheckBox>(dialog, "ShowProgress");
+                    var notifyAtEnd = Find<CheckBox>(dialog, "NotifyAtEnd");
+                    Require(display.Items.Count == 10 && display.SelectedIndex == 0 &&
+                        display.Items[1].ToString() == "시간만" && display.Items[9].ToString() == "월급날 D-day", "Format selector");
                     Require(monitor.Items.Count == Screen.AllScreens.Length + 1 && monitor.SelectedIndex == 0,
                         "Monitor selector");
                     Require(transparency.Minimum == 0 && transparency.Maximum == 70 && transparency.Value == 0 &&
@@ -212,17 +245,17 @@ namespace OffClock
                     dialog.Shown += delegate
                     {
                         display.SelectedIndex = (int)DisplayMode.Earnings;
-                        var salaryInput = (TextBox)dialog.Controls["AnnualSalary"];
-                        var salaryText = (Label)dialog.Controls["AnnualSalaryInKorean"];
+                        var salaryInput = Find<TextBox>(dialog, "AnnualSalary");
+                        var salaryText = Find<Label>(dialog, "AnnualSalaryInKorean");
                         salaryInput.Text = "123456789";
                         Require(salaryText.Text == "일억 이천삼백사십오만 육천칠백팔십구 원", "Preview reads 억 and 만");
                         salaryInput.Text = "50,400,000";
                         Require(salaryText.Text == "오천사십만 원", "Preview updates while typing");
                         int updateClicks = 0;
                         dialog.CheckForUpdate = delegate { updateClicks++; };
-                        ((Button)dialog.Controls["CheckForUpdate"]).PerformClick();
+                        Click(Find<Button>(dialog, "CheckForUpdate"));
                         Require(updateClicks == 1, "Manual update button must invoke the action");
-                        ((CheckBox)dialog.Controls["AutoUpdates"]).Checked = true;
+                        (Find<CheckBox>(dialog, "AutoUpdates")).Checked = true;
                         monitor.SelectedIndex = target.Primary ? 1 : 2;
                         transparency.Value = ClockSettings.MaxTransparency;
                         showProgress.Checked = false;
@@ -247,10 +280,11 @@ namespace OffClock
                     "Saved appearance or reminder settings were lost");
 
                 string[] savedLines = File.ReadAllLines(path);
-                Require(savedLines.Length == 13 && savedLines[0] == "09:20" && savedLines[1] == "18:30" &&
+                Require(savedLines.Length == 18 && savedLines[0] == "09:20" && savedLines[1] == "18:30" &&
                     savedLines[2] == "Earnings" && savedLines[3] == target.DeviceName && savedLines[11] == "Theme" &&
-                    savedLines[12] == "Off 12:00-13:00",
-                    "Existing settings fields must keep their positions, line 11 must default to Theme and line 12 to the lunch default");
+                    savedLines[12] == "Off 12:00-13:00" && savedLines[13] == "False" && savedLines[14] == "1111100" &&
+                    savedLines[15] == "True" && savedLines[16] == "0" && savedLines[17] == "",
+                    "Existing settings fields must keep their positions and the newer fields must write their defaults");
                 string savedUpdateMode = savedLines[10];
                 savedLines[10] = "True";
                 File.WriteAllLines(path, savedLines);
@@ -276,10 +310,10 @@ namespace OffClock
                 File.WriteAllLines(path, savedLines);
                 using (var dialog = new ClockSettingsDialog(saved, null))
                 {
-                    var transparency = (TrackBar)dialog.Controls["Transparency"];
-                    var theme = (ComboBox)dialog.Controls["Theme"];
-                    var showProgress = (CheckBox)dialog.Controls["ShowProgress"];
-                    var notifyAtEnd = (CheckBox)dialog.Controls["NotifyAtEnd"];
+                    var transparency = Find<TrackBar>(dialog, "Transparency");
+                    var theme = Find<ComboBox>(dialog, "Theme");
+                    var showProgress = Find<CheckBox>(dialog, "ShowProgress");
+                    var notifyAtEnd = Find<CheckBox>(dialog, "NotifyAtEnd");
                     Require(transparency.Value == 70 && !showProgress.Checked && notifyAtEnd.Checked &&
                         theme.SelectedIndex == (int)ClockTheme.Light,
                         "Appearance and reminder settings did not load into the dialog");
@@ -332,7 +366,9 @@ namespace OffClock
                 actual.Display == expected.Display && actual.Monitor == expected.Monitor &&
                 actual.AnnualSalary == expected.AnnualSalary && actual.AutoUpdate == expected.AutoUpdate &&
                 actual.Transparency == expected.Transparency && actual.ShowProgress == expected.ShowProgress &&
-                actual.NotifyAtEnd == expected.NotifyAtEnd && actual.Theme == expected.Theme,
+                actual.NotifyAtEnd == expected.NotifyAtEnd && actual.Theme == expected.Theme &&
+                actual.ShowOvertime == expected.ShowOvertime && actual.WorkDays == expected.WorkDays &&
+                actual.SkipHolidays == expected.SkipHolidays && actual.Payday == expected.Payday,
                 scenario + " must not disturb the other settings");
         }
 
@@ -487,11 +523,11 @@ namespace OffClock
                 Color requested = Color.Empty;
                 using (var dialog = new ClockSettingsDialog(ClockSettings.Default, null))
                 {
-                    var theme = (ComboBox)dialog.Controls.Find("Theme", true).Single();
-                    var showProgress = (CheckBox)dialog.Controls["ShowProgress"];
-                    var pick = (Button)dialog.Controls["ProgressColor"];
-                    var reset = (Button)dialog.Controls["ResetProgressColor"];
-                    var swatch = (Label)dialog.Controls["ProgressColorSwatch"];
+                    var theme = Find<ComboBox>(dialog, "Theme");
+                    var showProgress = Find<CheckBox>(dialog, "ShowProgress");
+                    var pick = Find<Button>(dialog, "ProgressColor");
+                    var reset = Find<Button>(dialog, "ResetProgressColor");
+                    var swatch = Find<Label>(dialog, "ProgressColorSwatch");
                     Require(pick.Text == "색 변경" && reset.Text == "기본값", "Progress color button labels");
                     Require(dialog.SelectedProgressColor.IsEmpty && pick.Enabled && !reset.Enabled &&
                         swatch.BackColor.ToArgb() == ClockPalette.For(ClockTheme.Dark).Normal.ToArgb(),
@@ -506,13 +542,13 @@ namespace OffClock
                             "Swatch follows the theme while no custom color is set");
 
                         dialog.PickProgressColor = delegate(Color shown) { requested = shown; return null; };
-                        pick.PerformClick();
+                        Click(pick);
                         Require(requested.ToArgb() == pikachuNormal && previews.Count == 1 &&
                             dialog.SelectedProgressColor.IsEmpty && swatch.BackColor.ToArgb() == pikachuNormal,
                             "Cancelling the picker must change nothing and fire no preview");
 
                         dialog.PickProgressColor = delegate(Color shown) { requested = shown; return custom; };
-                        pick.PerformClick();
+                        Click(pick);
                         Require(requested.ToArgb() == pikachuNormal && previews.Count == 2 &&
                             dialog.SelectedProgressColor.ToArgb() == customArgb && swatch.BackColor.ToArgb() == customArgb &&
                             reset.Enabled &&
@@ -534,7 +570,7 @@ namespace OffClock
                     Require(dialog.ShowDialog() == DialogResult.OK, "Save did not close settings");
                 }
                 string[] lines = File.ReadAllLines(path);
-                Require(lines.Length == 13 && lines[11] == "#123456", "Custom progress color must be saved as #RRGGBB");
+                Require(lines.Length == 18 && lines[11] == "#123456", "Custom progress color must be saved as #RRGGBB");
                 ClockSettings saved = store.Load();
                 Require(saved.Theme == ClockTheme.Pikachu && saved.ProgressColor.ToArgb() == customArgb,
                     "Character theme and custom color must round trip");
@@ -543,11 +579,11 @@ namespace OffClock
                 var secondPreviews = new List<Tuple<int, bool, ClockTheme, int>>();
                 using (var dialog = new ClockSettingsDialog(saved, null))
                 {
-                    var theme = (ComboBox)dialog.Controls.Find("Theme", true).Single();
-                    var showProgress = (CheckBox)dialog.Controls["ShowProgress"];
-                    var pick = (Button)dialog.Controls["ProgressColor"];
-                    var reset = (Button)dialog.Controls["ResetProgressColor"];
-                    var swatch = (Label)dialog.Controls["ProgressColorSwatch"];
+                    var theme = Find<ComboBox>(dialog, "Theme");
+                    var showProgress = Find<CheckBox>(dialog, "ShowProgress");
+                    var pick = Find<Button>(dialog, "ProgressColor");
+                    var reset = Find<Button>(dialog, "ResetProgressColor");
+                    var swatch = Find<Label>(dialog, "ProgressColorSwatch");
                     Require(dialog.SelectedTheme == ClockTheme.Pikachu && swatch.BackColor.ToArgb() == customArgb &&
                         dialog.SelectedProgressColor.ToArgb() == customArgb, "Reopening must show the saved color");
                     dialog.PreviewAppearance = (value, visible, selected, barColor) =>
@@ -556,7 +592,7 @@ namespace OffClock
                     dialog.Shown += delegate
                     {
                         Require(pick.Enabled && reset.Enabled, "Saved custom color enables both buttons");
-                        reset.PerformClick();
+                        Click(reset);
                         Require(dialog.SelectedProgressColor.IsEmpty && swatch.BackColor.ToArgb() == pikachuNormal &&
                             !reset.Enabled && secondPreviews.Count == 1 &&
                             secondPreviews[0].Equals(Tuple.Create(0, true, ClockTheme.Pikachu, Color.Empty.ToArgb())),
@@ -572,11 +608,11 @@ namespace OffClock
 
                 using (var dialog = new ClockSettingsDialog(saved, null))
                 {
-                    var reset = (Button)dialog.Controls["ResetProgressColor"];
+                    var reset = Find<Button>(dialog, "ResetProgressColor");
                     dialog.StoreSettings = store.Save;
                     dialog.Shown += delegate
                     {
-                        reset.PerformClick();
+                        Click(reset);
                         dialog.AcceptButton.PerformClick();
                     };
                     Require(dialog.ShowDialog() == DialogResult.OK, "Save after reset did not close settings");
@@ -739,44 +775,45 @@ namespace OffClock
         {
             Schedule dayShift = Schedule.Default;
             var deadline = new DateTime(2026, 11, 20, 18, 0, 0);
+            TimeSpan Leave = TimeSpan.FromMinutes(30);
             var reminder = new FinishReminder(deadline.AddMinutes(-5));
-            Require(!reminder.ShouldNotify(dayShift, deadline.AddTicks(-1)), "Reminder fired before the deadline");
-            Require(reminder.ShouldNotify(dayShift, deadline), "Reminder did not fire at the deadline");
-            Require(!reminder.ShouldNotify(dayShift, deadline), "Reminder repeated at the same instant");
-            Require(!reminder.ShouldNotify(dayShift, deadline.AddSeconds(1)), "Reminder repeated after the deadline");
-            Require(!reminder.ShouldNotify(dayShift, deadline.AddMinutes(-2)), "Reminder fired on clock rollback");
-            Require(!reminder.ShouldNotify(dayShift, deadline.AddSeconds(2)), "Reminder repeated after crossing the same deadline again");
+            Require(!reminder.ShouldNotify(dayShift, deadline.AddTicks(-1), Leave), "Reminder fired before the deadline");
+            Require(reminder.ShouldNotify(dayShift, deadline, Leave), "Reminder did not fire at the deadline");
+            Require(!reminder.ShouldNotify(dayShift, deadline, Leave), "Reminder repeated at the same instant");
+            Require(!reminder.ShouldNotify(dayShift, deadline.AddSeconds(1), Leave), "Reminder repeated after the deadline");
+            Require(!reminder.ShouldNotify(dayShift, deadline.AddMinutes(-2), Leave), "Reminder fired on clock rollback");
+            Require(!reminder.ShouldNotify(dayShift, deadline.AddSeconds(2), Leave), "Reminder repeated after crossing the same deadline again");
 
             var startedAtDeadline = new FinishReminder(deadline);
-            Require(!startedAtDeadline.ShouldNotify(dayShift, deadline.AddSeconds(10)), "A launch at the deadline fired a reminder");
+            Require(!startedAtDeadline.ShouldNotify(dayShift, deadline.AddSeconds(10), Leave), "A launch at the deadline fired a reminder");
             var startedLate = new FinishReminder(deadline.AddSeconds(10));
-            Require(!startedLate.ShouldNotify(dayShift, deadline.AddSeconds(20)), "A late launch fired a reminder");
+            Require(!startedLate.ShouldNotify(dayShift, deadline.AddSeconds(20), Leave), "A late launch fired a reminder");
 
             var resumedInTime = new FinishReminder(deadline.AddMinutes(-5));
-            Require(resumedInTime.ShouldNotify(dayShift, deadline.AddMinutes(1)), "Reminder did not fire at the one-minute grace boundary");
+            Require(resumedInTime.ShouldNotify(dayShift, deadline.AddMinutes(30), Leave), "Reminder did not fire at the 30-minute grace boundary");
             var resumedTooLate = new FinishReminder(deadline.AddMinutes(-5));
-            Require(!resumedTooLate.ShouldNotify(dayShift, deadline.AddMinutes(1).AddTicks(1)), "Reminder fired after the grace period");
+            Require(!resumedTooLate.ShouldNotify(dayShift, deadline.AddMinutes(30).AddTicks(1), Leave), "Reminder fired after the grace period");
 
             var reset = new FinishReminder(deadline.AddMinutes(-5));
             reset.Reset(deadline.AddSeconds(10));
-            Require(!reset.ShouldNotify(dayShift, deadline.AddSeconds(20)), "Reset caused a reminder for a past deadline");
+            Require(!reset.ShouldNotify(dayShift, deadline.AddSeconds(20), Leave), "Reset caused a reminder for a past deadline");
             var nextDeadline = deadline.AddDays(1);
-            Require(!reminder.ShouldNotify(dayShift, nextDeadline.AddMinutes(-1)), "Reminder fired before the next workday finished");
-            Require(reminder.ShouldNotify(dayShift, nextDeadline), "A prior workday's reminder blocked the next workday");
+            Require(!reminder.ShouldNotify(dayShift, nextDeadline.AddMinutes(-1), Leave), "Reminder fired before the next workday finished");
+            Require(reminder.ShouldNotify(dayShift, nextDeadline, Leave), "A prior workday's reminder blocked the next workday");
 
             var nightShift = new Schedule(TimeSpan.FromHours(22), TimeSpan.Zero);
             var midnight = deadline.Date.AddDays(1);
             var overnight = new FinishReminder(midnight.AddTicks(-1));
-            Require(overnight.ShouldNotify(nightShift, midnight.AddSeconds(10)), "Overnight reminder missed the deadline across midnight");
-            Require(!overnight.ShouldNotify(nightShift, midnight.AddSeconds(20)), "Overnight reminder repeated");
+            Require(overnight.ShouldNotify(nightShift, midnight.AddSeconds(10), Leave), "Overnight reminder missed the deadline across midnight");
+            Require(!overnight.ShouldNotify(nightShift, midnight.AddSeconds(20), Leave), "Overnight reminder repeated");
 
-            var lateDayShift = new Schedule(TimeSpan.FromHours(9), new TimeSpan(23, 59, 0));
-            var nextDate = new FinishReminder(midnight.AddMinutes(-1).AddSeconds(-1));
-            Require(nextDate.ShouldNotify(lateDayShift, midnight), "Reminder lost a deadline exactly one minute before midnight");
+            var lateDayShift = new Schedule(TimeSpan.FromHours(9), new TimeSpan(23, 30, 0));
+            var nextDate = new FinishReminder(midnight.AddMinutes(-30).AddSeconds(-1));
+            Require(nextDate.ShouldNotify(lateDayShift, midnight, Leave), "Reminder lost a deadline exactly 30 minutes before midnight");
 
-            var longNightShift = new Schedule(TimeSpan.FromHours(18), new TimeSpan(17, 59, 0));
-            var nextShift = new FinishReminder(deadline.AddMinutes(-1).AddSeconds(-1));
-            Require(nextShift.ShouldNotify(longNightShift, deadline), "Reminder lost a deadline exactly one minute before the next shift");
+            var longNightShift = new Schedule(TimeSpan.FromHours(18), new TimeSpan(17, 30, 0));
+            var nextShift = new FinishReminder(deadline.AddMinutes(-30).AddSeconds(-1));
+            Require(nextShift.ShouldNotify(longNightShift, deadline, Leave), "Reminder lost a deadline exactly 30 minutes before the next shift");
         }
 
         private static void VerifyPowerResume()
@@ -821,8 +858,9 @@ namespace OffClock
             using (var dialog = new UpdateDialog(true))
             {
                 var notes = (TextBox)dialog.Controls["ReleaseNotes"];
-                Require(notes.ReadOnly && notes.Multiline && notes.Text.Contains("점심시간") &&
-                    notes.Text.Contains("점심 끝까지"), "Show bundled release notes after installing");
+                string bundled = ReleaseUpdate.InstalledNotes();
+                Require(!string.IsNullOrWhiteSpace(bundled) && notes.ReadOnly && notes.Multiline &&
+                    notes.Text == NormalizeLines(bundled), "Show bundled release notes after installing");
             }
             Require(ReleaseUpdate.FromJson(metadata, new Version(1, 2, 0, 0)) == null, "Do not reinstall the same version");
             Require(ReleaseUpdate.FromJson(metadata.Replace("v1.2.0", "v1.0.0"), new Version(1, 1, 0, 0)) == null,
@@ -985,7 +1023,8 @@ namespace OffClock
                 "A disabled lunch never throws");
 
             // CountdownTarget and stages
-            Require((int)CountdownTarget.Leave == 0 && Enum.GetValues(typeof(CountdownTarget)).Length == 3, "CountdownTarget order");
+            Require((int)CountdownTarget.Leave == 0 && (int)CountdownTarget.DayOff == 3 &&
+                Enum.GetValues(typeof(CountdownTarget)).Length == 4, "CountdownTarget order");
             Require(new Countdown(TimeSpan.FromHours(1), 0.5).Target == CountdownTarget.Leave, "Default target is Leave");
             Require(new Countdown(TimeSpan.FromHours(1), 0.5, CountdownTarget.Lunch).Target == CountdownTarget.Lunch, "Lunch target");
             Require(new Countdown(TimeSpan.Zero, 1).Finished && new Countdown(TimeSpan.Zero, 1, CountdownTarget.Leave).Finished,
@@ -1061,7 +1100,7 @@ namespace OffClock
                 var original = new ClockSettings(new Schedule(T(9, 0), T(18, 0), lunch), DisplayMode.Minutes, "lunch-monitor");
                 store.Save(original);
                 string[] lines = File.ReadAllLines(path);
-                Require(lines.Length == 13 && lines[0] == "09:00" && lines[1] == "18:00" && lines[2] == "Minutes" &&
+                Require(lines.Length == 18 && lines[0] == "09:00" && lines[1] == "18:00" && lines[2] == "Minutes" &&
                     lines[3] == "lunch-monitor" && lines[12] == "On 11:30-12:30", "Lunch must be saved on line 12");
                 ClockSettings loaded = store.Load();
                 RequireLunch(loaded.Schedule.Lunch, true, T(11, 30), T(12, 30), "Saved lunch must round trip");
@@ -1100,7 +1139,7 @@ namespace OffClock
 
                 store.Save(ClockSettings.Default);
                 string[] defaults = File.ReadAllLines(path);
-                Require(defaults.Length == 13 && defaults[12] == "Off 12:00-13:00", "Default settings write the default lunch");
+                Require(defaults.Length == 18 && defaults[12] == "Off 12:00-13:00", "Default settings write the default lunch");
             }
             finally { File.Delete(path); }
         }
@@ -1120,10 +1159,10 @@ namespace OffClock
             string feedbackAfterInvalid = "";
             using (var dialog = new ClockSettingsDialog(ClockSettings.Default, null))
             {
-                var enabled = (CheckBox)dialog.Controls["LunchEnabled"];
-                var lunchStart = (DateTimePicker)dialog.Controls["LunchStart"];
-                var lunchEnd = (DateTimePicker)dialog.Controls["LunchEnd"];
-                var feedback = (Label)dialog.Controls["Feedback"];
+                var enabled = Find<CheckBox>(dialog, "LunchEnabled");
+                var lunchStart = Find<DateTimePicker>(dialog, "LunchStart");
+                var lunchEnd = Find<DateTimePicker>(dialog, "LunchEnd");
+                var feedback = Find<Label>(dialog, "Feedback");
                 Require(enabled.Text == "점심시간" && !enabled.Checked && !lunchStart.Enabled && !lunchEnd.Enabled &&
                     lunchStart.Value.TimeOfDay == T(12, 0) && lunchEnd.Value.TimeOfDay == T(13, 0),
                     "Default dialog shows a disabled lunch 12:00-13:00");
@@ -1158,9 +1197,9 @@ namespace OffClock
             DialogResult secondResult;
             using (var dialog = new ClockSettingsDialog(stored, null))
             {
-                var enabled = (CheckBox)dialog.Controls["LunchEnabled"];
-                var lunchStart = (DateTimePicker)dialog.Controls["LunchStart"];
-                var lunchEnd = (DateTimePicker)dialog.Controls["LunchEnd"];
+                var enabled = Find<CheckBox>(dialog, "LunchEnabled");
+                var lunchStart = Find<DateTimePicker>(dialog, "LunchStart");
+                var lunchEnd = Find<DateTimePicker>(dialog, "LunchEnd");
                 reopened = enabled.Checked && lunchStart.Enabled && lunchEnd.Enabled &&
                     lunchStart.Value.TimeOfDay == T(11, 30) && lunchEnd.Value.TimeOfDay == T(12, 30);
                 dialog.StoreSettings = delegate(ClockSettings settings) { second = settings; };
@@ -1180,8 +1219,8 @@ namespace OffClock
             DialogResult thirdResult;
             using (var dialog = new ClockSettingsDialog(ClockSettings.Default, null))
             {
-                var lunchStart = (DateTimePicker)dialog.Controls["LunchStart"];
-                var lunchEnd = (DateTimePicker)dialog.Controls["LunchEnd"];
+                var lunchStart = Find<DateTimePicker>(dialog, "LunchStart");
+                var lunchEnd = Find<DateTimePicker>(dialog, "LunchEnd");
                 dialog.StoreSettings = delegate(ClockSettings settings) { third = settings; };
                 dialog.Shown += delegate
                 {
@@ -1199,9 +1238,9 @@ namespace OffClock
             bool disabledShown = false;
             using (var dialog = new ClockSettingsDialog(LunchSettings(false, T(10, 0), T(10, 45)), null))
             {
-                var enabled = (CheckBox)dialog.Controls["LunchEnabled"];
-                var lunchStart = (DateTimePicker)dialog.Controls["LunchStart"];
-                var lunchEnd = (DateTimePicker)dialog.Controls["LunchEnd"];
+                var enabled = Find<CheckBox>(dialog, "LunchEnabled");
+                var lunchStart = Find<DateTimePicker>(dialog, "LunchStart");
+                var lunchEnd = Find<DateTimePicker>(dialog, "LunchEnd");
                 disabledShown = !enabled.Checked && !lunchStart.Enabled && !lunchEnd.Enabled &&
                     lunchStart.Value.TimeOfDay == T(10, 0) && lunchEnd.Value.TimeOfDay == T(10, 45);
                 dialog.StoreSettings = delegate(ClockSettings settings) { fourth = settings; };
@@ -1216,40 +1255,49 @@ namespace OffClock
         private static void VerifyLunchReminder()
         {
             TimeSpan noon = T(12, 0);
+            TimeSpan hour = TimeSpan.FromHours(1);
             var day = new DateTime(2026, 11, 20);
             DateTime at = day.Add(noon);
             var reminder = new FinishReminder(at.AddMinutes(-5));
-            Require(!reminder.ShouldNotify(noon, at.AddTicks(-1)), "Time reminder fired before the time");
-            Require(reminder.ShouldNotify(noon, at), "Time reminder did not fire at the time");
-            Require(!reminder.ShouldNotify(noon, at), "Time reminder repeated at the same instant");
-            Require(!reminder.ShouldNotify(noon, at.AddSeconds(1)), "Time reminder repeated after the time");
-            Require(!reminder.ShouldNotify(noon, at.AddMinutes(-2)), "Time reminder fired on clock rollback");
-            Require(!reminder.ShouldNotify(noon, at.AddSeconds(2)), "Time reminder repeated after crossing the same time again");
-            Require(!reminder.ShouldNotify(noon, at.AddDays(1).AddMinutes(-1)), "Time reminder fired before the next day's time");
-            Require(reminder.ShouldNotify(noon, at.AddDays(1)), "Time reminder did not fire again on the next day");
+            Require(!reminder.ShouldNotify(noon, at.AddTicks(-1), hour), "Time reminder fired before the time");
+            Require(reminder.ShouldNotify(noon, at, hour), "Time reminder did not fire at the time");
+            Require(!reminder.ShouldNotify(noon, at, hour), "Time reminder repeated at the same instant");
+            Require(!reminder.ShouldNotify(noon, at.AddSeconds(1), hour), "Time reminder repeated after the time");
+            Require(!reminder.ShouldNotify(noon, at.AddMinutes(-2), hour), "Time reminder fired on clock rollback");
+            Require(!reminder.ShouldNotify(noon, at.AddSeconds(2), hour), "Time reminder repeated after crossing the same time again");
+            Require(!reminder.ShouldNotify(noon, at.AddDays(1).AddMinutes(-1), hour), "Time reminder fired before the next day's time");
+            Require(reminder.ShouldNotify(noon, at.AddDays(1), hour), "Time reminder did not fire again on the next day");
 
             var startedAtTime = new FinishReminder(at);
-            Require(!startedAtTime.ShouldNotify(noon, at.AddSeconds(10)), "A launch at the time fired a time reminder");
+            Require(!startedAtTime.ShouldNotify(noon, at.AddSeconds(10), hour), "A launch at the time fired a time reminder");
             var startedLate = new FinishReminder(at.AddSeconds(10));
-            Require(!startedLate.ShouldNotify(noon, at.AddSeconds(20)), "A late launch fired a time reminder");
+            Require(!startedLate.ShouldNotify(noon, at.AddSeconds(20), hour), "A late launch fired a time reminder");
             var resumedInTime = new FinishReminder(at.AddMinutes(-5));
-            Require(resumedInTime.ShouldNotify(noon, at.AddMinutes(1)), "Time reminder missed the one-minute grace boundary");
+            Require(resumedInTime.ShouldNotify(noon, at + hour, hour), "Time reminder missed the lunch-length grace boundary");
             var resumedTooLate = new FinishReminder(at.AddMinutes(-5));
-            Require(!resumedTooLate.ShouldNotify(noon, at.AddMinutes(1).AddTicks(1)), "Time reminder fired after the grace period");
+            Require(!resumedTooLate.ShouldNotify(noon, at + hour + TimeSpan.FromTicks(1), hour), "Time reminder fired after the grace period");
             var reset = new FinishReminder(at.AddMinutes(-5));
             reset.Reset(at.AddSeconds(10));
-            Require(!reset.ShouldNotify(noon, at.AddSeconds(20)), "Reset caused a time reminder for a past time");
+            Require(!reset.ShouldNotify(noon, at.AddSeconds(20), hour), "Reset caused a time reminder for a past time");
 
             DateTime midnight = day.AddDays(1);
             var overMidnight = new FinishReminder(midnight.AddTicks(-1));
-            Require(overMidnight.ShouldNotify(TimeSpan.Zero, midnight.AddSeconds(10)), "Midnight time reminder missed");
-            Require(!overMidnight.ShouldNotify(TimeSpan.Zero, midnight.AddSeconds(20)), "Midnight time reminder repeated");
-            var lateTime = new FinishReminder(midnight.AddMinutes(-1).AddSeconds(-1));
-            Require(lateTime.ShouldNotify(T(23, 59), midnight), "Time reminder lost a time exactly one minute before midnight");
+            Require(overMidnight.ShouldNotify(TimeSpan.Zero, midnight.AddSeconds(10), hour), "Midnight time reminder missed");
+            Require(!overMidnight.ShouldNotify(TimeSpan.Zero, midnight.AddSeconds(20), hour), "Midnight time reminder repeated");
+            var lateTime = new FinishReminder(midnight.AddHours(-1).AddSeconds(-1));
+            Require(lateTime.ShouldNotify(T(23, 0), midnight, hour), "Time reminder lost a time exactly one hour before midnight");
 
             // The schedule overload keeps working next to the time overload
             var viaSchedule = new FinishReminder(at.AddMinutes(-5));
-            Require(viaSchedule.ShouldNotify(new Schedule(T(9, 0), T(12, 0)), at), "Schedule overload still fires at the shift end");
+            Require(viaSchedule.ShouldNotify(new Schedule(T(9, 0), T(12, 0)), at, hour), "Schedule overload still fires at the shift end");
+
+            TimeSpan five = TimeSpan.FromMinutes(5);
+            var shortInTime = new FinishReminder(at.AddMinutes(-5));
+            Require(shortInTime.ShouldNotify(noon, at + five, five) && shortInTime.LastDeadline == at,
+                "A five-minute notice must fire at its boundary and report its deadline");
+            var shortTooLate = new FinishReminder(at.AddMinutes(-5));
+            Require(!shortTooLate.ShouldNotify(noon, at + five + TimeSpan.FromTicks(1), five),
+                "A five-minute notice fired after its validity");
         }
 
         private static void VerifyLunchNotice()
@@ -1320,9 +1368,22 @@ namespace OffClock
             RequireMilestone(overnight, night, d.AddDays(1).Add(T(6, 0)), Milestone.Leave, "Overnight leaving time");
 
             var grace = new MilestoneReminder(d.Add(T(11, 55)));
-            RequireMilestone(grace, day, d.Add(T(12, 1)), Milestone.LunchStarts, "The one-minute grace boundary still fires");
+            RequireMilestone(grace, day, d.Add(T(13, 0)), Milestone.LunchStarts, "LunchStarts is valid for the whole lunch");
+            Require(grace.RelevantUntil == d.Add(T(13, 0)), "LunchStarts stays relevant until the lunch end");
             var tooLate = new MilestoneReminder(d.Add(T(11, 55)));
-            RequireMilestone(tooLate, day, d.Add(T(12, 1)).AddTicks(1), Milestone.None, "A check past the grace period is silent");
+            RequireMilestone(tooLate, day, d.Add(T(13, 0)).AddTicks(1), Milestone.None, "A check past the grace period is silent");
+
+            var endingInTime = new MilestoneReminder(d.Add(T(12, 30)));
+            RequireMilestone(endingInTime, day, d.Add(T(13, 0)), Milestone.LunchEnding, "LunchEnding is valid for five minutes");
+            Require(endingInTime.RelevantUntil == d.Add(T(13, 0)), "LunchEnding stays relevant until the lunch end");
+            var endingTooLate = new MilestoneReminder(d.Add(T(12, 30)));
+            RequireMilestone(endingTooLate, day, d.Add(T(13, 0)).AddTicks(1), Milestone.None, "LunchEnding past five minutes is silent");
+
+            var leaveInTime = new MilestoneReminder(d.Add(T(17, 55)));
+            RequireMilestone(leaveInTime, day, d.Add(T(18, 30)), Milestone.Leave, "Leave is valid for 30 minutes");
+            Require(leaveInTime.RelevantUntil == d.Add(T(18, 30)), "Leave stays relevant for 30 minutes");
+            var leaveTooLate = new MilestoneReminder(d.Add(T(17, 55)));
+            RequireMilestone(leaveTooLate, day, d.Add(T(18, 30)).AddTicks(1), Milestone.None, "Leave past 30 minutes is silent");
 
             var slept = new MilestoneReminder(d.Add(T(11, 55)));
             RequireMilestone(slept, day, d.Add(T(14, 0)), Milestone.None, "A check that slept past the lunch times is silent");
@@ -1330,8 +1391,8 @@ namespace OffClock
             RequireMilestone(slept, day, d.Add(T(18, 0)), Milestone.Leave, "Leave still fires after a sleep");
 
             var resumed = new MilestoneReminder(d.Add(T(11, 59)));
-            RequireMilestone(resumed, day, d.Add(T(12, 6)), Milestone.None,
-                "A late check misses the LunchStarts of six minutes ago");
+            RequireMilestone(resumed, day, d.Add(T(12, 6)), Milestone.LunchStarts,
+                "A late check still reports the LunchStarts of six minutes ago");
 
             var reset = new MilestoneReminder(d.Add(T(11, 55)));
             reset.Reset(d.Add(new TimeSpan(12, 0, 10)));
@@ -1433,6 +1494,552 @@ namespace OffClock
                     Require(HasSweat(bitmap), theme + " mascot must still sweat in the last minutes of lunch");
                 }
             }
+        }
+
+        private static void VerifyWorkWeek()
+        {
+            Require(WorkWeek.Default == 0x1F && WorkWeek.Format(WorkWeek.Default) == "1111100" &&
+                WorkWeek.Format(0x7F) == "1111111" && WorkWeek.Format(0) == "0000000", "Work week format, Monday first");
+            Require(WorkWeek.Bit(DayOfWeek.Monday) == 1 && WorkWeek.Bit(DayOfWeek.Saturday) == 32 &&
+                WorkWeek.Bit(DayOfWeek.Sunday) == 64 && WorkWeek.Format(WorkWeek.Bit(DayOfWeek.Sunday)) == "0000001",
+                "Work week bits");
+            int mask;
+            for (int value = 0; value < 128; value++)
+                Require(WorkWeek.TryParse(WorkWeek.Format(value), out mask) && mask == value, "Work week round trip " + value);
+            foreach (string bad in new[] { null, "", "111110", "11111000", "11111x0", " 111110" })
+                Require(!WorkWeek.TryParse(bad, out mask) && mask == WorkWeek.Default,
+                    "Invalid work week text: " + (bad ?? "null"));
+            Schedule schedule = Schedule.Default;
+            Require(new ClockSettings(schedule, DisplayMode.Clock, workDays: 0).WorkDays == WorkWeek.Default &&
+                new ClockSettings(schedule, DisplayMode.Clock, workDays: 0x80).WorkDays == WorkWeek.Default,
+                "A mask without any day falls back to the default week");
+        }
+
+        private static DateTime D(int year, int month, int day)
+        {
+            return new DateTime(year, month, day);
+        }
+
+        private static void VerifyHolidays(string folder)
+        {
+            HolidayCalendar builtin = HolidayCalendar.Builtin;
+            Require(HolidayCalendar.LastBuiltinYear == 2028, "Built-in holiday range");
+            Require(builtin.NameOn(D(2026, 12, 25)) == "성탄절" && builtin.NameOn(D(2026, 3, 2)) == "대체공휴일" &&
+                builtin.NameOn(D(2026, 5, 1)) == "노동절" && builtin.NameOn(D(2026, 7, 17)) == "제헌절" &&
+                builtin.NameOn(D(2027, 2, 9)) == "대체공휴일" && builtin.NameOn(D(2028, 4, 12)) == "국회의원선거일" &&
+                builtin.NameOn(D(2028, 10, 5)) == "대체공휴일", "Built-in holidays and substitute days");
+            Require(builtin.IsHoliday(D(2026, 12, 25).AddHours(23)) && !builtin.IsHoliday(D(2026, 12, 24)) &&
+                builtin.NameOn(D(2026, 12, 24)) == null, "Holidays are whole dates");
+
+            var user = new HolidayCalendar(new[]
+            {
+                "# 2027-03-18 주석", "", "garbage", "2027-13-01 잘못된 날짜", "2027-03-15 창립기념일",
+                "  2027-03-16  ", "  2027-03-17   전사 휴무  ", "-2027-05-05", "- 2026-12-25 출근"
+            });
+            Require(user.NameOn(D(2027, 3, 15)) == "창립기념일" && user.NameOn(D(2027, 3, 16)) == "휴일" &&
+                user.NameOn(D(2027, 3, 17)) == "전사 휴무" && !user.IsHoliday(D(2027, 3, 18)),
+                "User lines add holidays; comments and invalid lines are ignored");
+            Require(!user.IsHoliday(D(2027, 5, 5)) && !user.IsHoliday(D(2026, 12, 25)) && user.IsHoliday(D(2027, 3, 1)),
+                "A leading minus removes only that built-in holiday");
+            Require(builtin.IsHoliday(D(2027, 5, 5)) && builtin.IsHoliday(D(2026, 12, 25)),
+                "User lines must not change the built-in calendar");
+
+            string root = Path.Combine(folder, "holidays-" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(root, "holidays.txt");
+            try
+            {
+                HolidayCalendar loaded;
+                Require(HolidayCalendar.TryLoad(path, out loaded) && loaded == builtin && HolidayCalendar.Load(path) == builtin,
+                    "A missing holiday file means the built-in calendar");
+                HolidayCalendar.EnsureUserFile(path);
+                Require(File.Exists(path) && File.ReadAllLines(path).All(line => line.StartsWith("#", StringComparison.Ordinal)),
+                    "The holiday template contains only comments");
+                Require(!HolidayCalendar.Load(path).IsHoliday(D(2027, 3, 15)) &&
+                    HolidayCalendar.Load(path).IsHoliday(D(2027, 3, 1)), "The template changes no holiday");
+                File.WriteAllLines(path, new[] { "2027-03-15 창립기념일" });
+                HolidayCalendar.EnsureUserFile(path);
+                Require(HolidayCalendar.Load(path).NameOn(D(2027, 3, 15)) == "창립기념일",
+                    "Ensuring the file must keep the user's lines, and Load must read them");
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    Require(!HolidayCalendar.TryLoad(path, out loaded) && loaded == null,
+                        "A locked holiday file reports failure so it is retried");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        private static void VerifyWorkCalendar()
+        {
+            HolidayCalendar builtin = HolidayCalendar.Builtin;
+            var week = new WorkCalendar(WorkWeek.Default, true, builtin);
+            Require(week.IsWorkDay(D(2026, 12, 24)) && week.DayOffName(D(2026, 12, 24)) == null &&
+                week.DayOffName(D(2026, 12, 25)) == "성탄절" && week.DayOffName(D(2026, 12, 26)) == "주말" &&
+                week.DayOffName(D(2026, 12, 27)) == "주말", "Weekday, holiday and weekend names");
+            Require(week.DayOffName(D(2026, 8, 15)) == "광복절", "A holiday name wins over the weekend");
+            Require(new WorkCalendar(WorkWeek.Default, false, builtin).IsWorkDay(D(2026, 12, 25)),
+                "Holidays count as work days when not skipped");
+            var noMonday = new WorkCalendar(WorkWeek.Default & ~WorkWeek.Bit(DayOfWeek.Monday), true, builtin);
+            Require(noMonday.DayOffName(D(2026, 11, 23)) == "휴무일", "A weekday left out of the week");
+            var withSaturday = new WorkCalendar(WorkWeek.Default | WorkWeek.Bit(DayOfWeek.Saturday), true, builtin);
+            Require(withSaturday.IsWorkDay(D(2026, 12, 26)) && !withSaturday.IsWorkDay(D(2026, 12, 27)), "Saturday worker");
+            Require(week.WorkDaysInMonth(2026, 11) == 21 && week.WorkDaysInMonth(2026, 12) == 22 &&
+                new WorkCalendar(WorkWeek.Default, false, builtin).WorkDaysInMonth(2026, 12) == 23,
+                "Work days in a month follow the week and holidays");
+            var user = new HolidayCalendar(new[] { "2026-12-24 창립기념일" });
+            Require(new WorkCalendar(WorkWeek.Default, true, user).DayOffName(D(2026, 12, 24)) == "창립기념일",
+                "A user holiday is a day off");
+            // 52,800,000 / 12 / 22 work days
+            Require(PayEstimate.At(52800000, D(2026, 12, 24), 1, week) == 200000 &&
+                PayEstimate.At(52800000, D(2026, 12, 25), 1, week) == 0 &&
+                PayEstimate.At(52800000, D(2026, 12, 25), 1, week, true) == 200000,
+                "Daily pay divides by work days; a duty day is paid");
+        }
+
+        private static void VerifyDayOffCountdown()
+        {
+            HolidayCalendar builtin = HolidayCalendar.Builtin;
+            var settings = new ClockSettings(Schedule.Default, DisplayMode.Clock, annualSalary: 52800000);
+            foreach (var entry in new[]
+            {
+                Tuple.Create(D(2026, 12, 25), "성탄절"), Tuple.Create(D(2026, 12, 26), "주말")
+            })
+            {
+                DateTime now = entry.Item1.AddHours(10);
+                Countdown off = settings.CountdownAt(now, builtin);
+                Require(off.Target == CountdownTarget.DayOff && off.DayOffName == entry.Item2 &&
+                    off.Remaining == TimeSpan.Zero && off.Progress == 0 && off.Finished &&
+                    off.Stage == CountdownStage.Finished && settings.EarnedAt(now, off, builtin) == 0,
+                    "Day-off countdown: " + entry.Item2);
+            }
+            DateTime work = D(2026, 12, 24).AddHours(18);
+            Countdown leave = settings.CountdownAt(work, builtin);
+            Require(leave.Target == CountdownTarget.Leave && leave.DayOffName == null &&
+                settings.EarnedAt(work, leave, builtin) == 200000, "A work day counts and pays");
+            var ignoresHolidays = new ClockSettings(Schedule.Default, DisplayMode.Clock, skipHolidays: false);
+            Require(ignoresHolidays.CountdownAt(D(2026, 12, 25).AddHours(10), builtin).Target == CountdownTarget.Leave,
+                "Holidays off: a holiday counts down");
+            var night = new ClockSettings(new Schedule(T(22, 0), T(6, 0)), DisplayMode.Clock);
+            Require(night.CountdownAt(D(2026, 12, 26).AddHours(2), builtin).Target == CountdownTarget.DayOff &&
+                night.CountdownAt(D(2026, 12, 25).AddHours(2), builtin).Target == CountdownTarget.Leave,
+                "An overnight shift takes the day-off state of its starting date");
+
+            using (var strip = new ClockStrip(1))
+            using (var bitmap = new Bitmap(strip.Width, strip.Height))
+            {
+                strip.SetAppearance(0, true, ClockTheme.Dark);
+                strip.Display(Countdown.DayOff("주말"), DisplayMode.Clock);
+                strip.DrawToBitmap(bitmap, strip.ClientRectangle);
+                int background = ClockPalette.For(ClockTheme.Dark).Background.ToArgb();
+                Require(bitmap.GetPixel(20, 28).ToArgb() == background && bitmap.GetPixel(210, 28).ToArgb() == background,
+                    "A day off draws no progress bar");
+            }
+        }
+
+        private static void VerifyOvertime()
+        {
+            DateTime date = D(2026, 11, 23);
+            Require(Schedule.Default.At(date.AddHours(17)).Overtime == TimeSpan.Zero &&
+                Schedule.Default.At(date.AddHours(18)).Overtime == TimeSpan.Zero, "No overtime until after leaving time");
+            var lunch = new Schedule(T(9, 0), T(18, 0), new LunchBreak(true, T(12, 0), T(13, 0)));
+            foreach (Schedule schedule in new[] { Schedule.Default, lunch })
+            {
+                Countdown late = schedule.At(date.AddHours(19.5));
+                Require(late.Finished && late.Remaining == TimeSpan.Zero && late.Overtime == TimeSpan.FromMinutes(90),
+                    "Overtime counts from leaving time");
+                Countdown shown = late.AsOvertime();
+                Require(shown.Seconds == "01:30:00", "Overtime composite time");
+                CheckTotal(shown, DisplayMode.Hours, "1.5", "시");
+                CheckTotal(shown, DisplayMode.Minutes, "90", "분");
+                CheckTotal(shown, DisplayMode.Seconds, "5,400", "초");
+            }
+        }
+
+        private static void CheckHours(Schedule schedule, TimeSpan start, TimeSpan end, bool lunch, string scenario)
+        {
+            Require(schedule.Start == start && schedule.End == end && schedule.Lunch.Enabled == lunch,
+                scenario + " (got " + schedule.Start + "-" + schedule.End + ", lunch " + schedule.Lunch.Enabled + ")");
+        }
+
+        private static void VerifyHalfDays()
+        {
+            var noon = new Schedule(T(9, 0), T(18, 0), new LunchBreak(true, T(12, 0), T(13, 0)));
+            CheckHours(noon.HalfDayMorningOff(), T(14, 0), T(18, 0), false, "Morning off with lunch");
+            CheckHours(noon.HalfDayAfternoonOff(), T(9, 0), T(14, 0), true, "Afternoon off with lunch");
+            CheckHours(Schedule.Default.HalfDayMorningOff(), T(13, 30), T(18, 0), false, "Morning off without lunch");
+            CheckHours(Schedule.Default.HalfDayAfternoonOff(), T(9, 0), T(13, 30), false, "Afternoon off without lunch");
+            var late = new Schedule(T(9, 0), T(18, 0), new LunchBreak(true, T(14, 0), T(15, 0)));
+            CheckHours(late.HalfDayMorningOff(), T(13, 0), T(18, 0), true, "Morning off keeps a late lunch");
+            CheckHours(late.HalfDayAfternoonOff(), T(9, 0), T(13, 0), false, "Afternoon off drops a late lunch");
+            var odd = new Schedule(T(9, 0), T(18, 1), new LunchBreak(true, T(12, 0), T(13, 0)));
+            CheckHours(odd.HalfDayMorningOff(), T(14, 1), T(18, 1), false, "Half of the work is rounded down");
+        }
+
+        private static void VerifyTodayOverride()
+        {
+            HolidayCalendar builtin = HolidayCalendar.Builtin;
+            DateTime monday = D(2026, 11, 23), saturday = D(2026, 11, 21), tuesday = D(2026, 11, 24);
+            DayOverride rest = DayOverride.Rest(monday.AddHours(15));
+            Require(rest.Date == monday && rest.Off && rest.Format() == "2026-11-23 Off", "Rest format");
+            DayOverride hours = DayOverride.Hours(monday, T(10, 0), T(16, 0));
+            Require(!hours.Off && hours.Format() == "2026-11-23 10:00-16:00", "Hours format");
+            DayOverride parsed = DayOverride.Parse(hours.Format());
+            Require(parsed != null && parsed.Date == monday && !parsed.Off && parsed.Start == T(10, 0) && parsed.End == T(16, 0),
+                "Hours round trip");
+            parsed = DayOverride.Parse(rest.Format());
+            Require(parsed != null && parsed.Date == monday && parsed.Off, "Rest round trip");
+            foreach (string bad in new[]
+            {
+                null, "", "2026-11-23", "2026/11/23 Off", "2026-13-01 Off", "2026-11-23 Off x", "2026-11-23 rest",
+                "2026-11-23 10:00", "2026-11-23 10:00-10:00", "2026-11-23 25:00-26:00"
+            })
+                Require(DayOverride.Parse(bad) == null, "Invalid override text: " + (bad ?? "null"));
+
+            var lunch = new LunchBreak(true, T(12, 0), T(13, 0));
+            var plain = new ClockSettings(new Schedule(T(9, 0), T(18, 0), lunch), DisplayMode.Clock, annualSalary: 50400000);
+            ClockSettings off = plain.WithOverride(rest);
+            DateTime at = monday.AddHours(11);
+            Countdown today = off.CountdownAt(at, builtin);
+            Require(off.ActiveOverride(at) == rest && today.Target == CountdownTarget.DayOff && today.DayOffName == "오늘 쉼" &&
+                off.EarnedAt(at, today, builtin) == 0 && off.IsDayOff(monday, builtin), "Rest today");
+            Require(off.ActiveOverride(tuesday.AddHours(11)) == null && !off.IsDayOff(tuesday, builtin) &&
+                off.CountdownAt(tuesday.AddHours(11), builtin).Target == CountdownTarget.Lunch,
+                "The next day returns to the saved schedule after a rest day");
+            Require(off.ActiveOverride(monday.AddDays(-1).AddHours(11)) == null, "A future override is not active yet");
+
+            ClockSettings custom = plain.WithOverride(hours);
+            CheckHours(custom.ScheduleAt(at), T(10, 0), T(16, 0), true, "Custom hours keep a lunch that fits");
+            CheckHours(custom.ScheduleFor(monday), T(10, 0), T(16, 0), true, "The work date uses the custom hours");
+            CheckHours(custom.ScheduleFor(tuesday), T(9, 0), T(18, 0), true, "Another date uses the saved hours");
+            CheckHours(custom.ScheduleAt(tuesday.AddHours(11)), T(9, 0), T(18, 0), true, "The next day restores the saved hours");
+            Require(custom.CountdownAt(monday.AddHours(15), builtin).Remaining == TimeSpan.FromHours(1),
+                "Custom hours drive the countdown");
+            CheckHours(custom.Schedule, T(9, 0), T(18, 0), true, "The saved schedule is untouched");
+            Require(custom.WithDisplay(DisplayMode.Minutes).TodayOverride == hours &&
+                custom.WithTheme(ClockTheme.Light).TodayOverride == hours && custom.WithOverride(null).TodayOverride == null,
+                "Display and theme changes keep the override; 원래대로 clears it");
+
+            foreach (DateTime dayOff in new[] { saturday, D(2026, 12, 25) })
+            {
+                ClockSettings duty = plain.WithOverride(DayOverride.Hours(dayOff, T(9, 0), T(18, 0)));
+                DateTime end = dayOff.AddHours(18);
+                Countdown work = duty.CountdownAt(end, builtin);
+                Require(work.Target == CountdownTarget.Leave && !duty.IsDayOff(dayOff, builtin) &&
+                    duty.EarnedAt(end, work, builtin) > 0, "Hours entered on a day off make it a work day " + dayOff);
+            }
+            // 50,400,000 / 12 / 21 November work days
+            ClockSettings saturdayDuty = plain.WithOverride(DayOverride.Hours(saturday, T(9, 0), T(18, 0)));
+            Require(saturdayDuty.EarnedAt(saturday.AddHours(18),
+                saturdayDuty.CountdownAt(saturday.AddHours(18), builtin), builtin) == 200000, "Pay on a duty day");
+
+            var reversed = plain.WithOverride(DayOverride.Hours(monday, T(16, 0), T(10, 0)));
+            Require(reversed.ActiveOverride(at) == null && !reversed.IsDayOff(monday, builtin),
+                "Hand-edited hours that are not a same-day window are ignored");
+            CheckHours(reversed.ScheduleFor(monday), T(9, 0), T(18, 0), true, "Ignored hours keep the saved schedule");
+
+            var night = new ClockSettings(new Schedule(T(22, 0), T(6, 0)), DisplayMode.Clock);
+            foreach (DayOverride change in new[] { rest, hours })
+            {
+                ClockSettings ignored = night.WithOverride(change);
+                Require(!ignored.SupportsOverride && ignored.ActiveOverride(monday.AddHours(23)) == null &&
+                    !ignored.IsDayOff(monday, builtin) &&
+                    ignored.CountdownAt(monday.AddHours(23), builtin).Target == CountdownTarget.Leave,
+                    "An overnight shift ignores today-only changes");
+                CheckHours(ignored.ScheduleFor(monday), T(22, 0), T(6, 0), false, "Overnight schedule is unchanged");
+            }
+        }
+
+        private static void CheckPayday(int payday, int year, int month, DateTime expected, HolidayCalendar holidays = null)
+        {
+            DateTime actual = PaydayRule.In(payday, year, month, holidays);
+            Require(actual == expected, "Payday " + payday + " of " + year + "-" + month + " (got " + actual.ToString("yyyy-MM-dd") + ")");
+        }
+
+        private static void VerifyPayday()
+        {
+            CheckPayday(31, 2028, 2, D(2028, 2, 29));
+            CheckPayday(31, 2027, 4, D(2027, 4, 30));
+            // Feb 28 2027 is a Sunday
+            CheckPayday(31, 2027, 2, D(2027, 2, 26));
+            CheckPayday(25, 2026, 12, D(2026, 12, 24));
+            // Aug 16 2027 is a substitute holiday after a weekend
+            CheckPayday(16, 2027, 8, D(2027, 8, 13));
+            CheckPayday(1, 2027, 1, D(2026, 12, 31));
+            CheckPayday(1, 2027, 5, D(2027, 4, 30));
+            CheckPayday(25, 2026, 12, D(2026, 12, 23), new HolidayCalendar(new[] { "2026-12-24 창립기념일" }));
+
+            Require(PaydayRule.Next(1, D(2026, 12, 23), null) == D(2026, 12, 31) &&
+                PaydayRule.Next(1, D(2026, 12, 31).AddHours(23), null) == D(2026, 12, 31) &&
+                PaydayRule.Next(1, D(2027, 1, 1), null) == D(2027, 2, 1),
+                "A 1st payday moved into the previous month");
+            Require(PaydayRule.Next(25, D(2026, 12, 25), null) == D(2027, 1, 25), "Next month after a moved payday passed");
+
+            HolidayCalendar builtin = HolidayCalendar.Builtin;
+            var settings = new ClockSettings(Schedule.Default, DisplayMode.Payday, payday: 25);
+            Require(settings.Display == DisplayMode.Payday &&
+                settings.PaydayDaysLeft(D(2026, 12, 22).AddHours(23), builtin) == 2 &&
+                settings.PaydayDaysLeft(D(2026, 12, 24), builtin) == 0, "Days until payday");
+            var none = new ClockSettings(Schedule.Default, DisplayMode.Payday);
+            Require(none.Display == DisplayMode.Clock && none.PaydayDaysLeft(D(2026, 12, 24), builtin) == null,
+                "Without a payday the D-day display falls back to the clock");
+            Require(new ClockSettings(Schedule.Default, DisplayMode.Clock, payday: 40).Payday == 31 &&
+                new ClockSettings(Schedule.Default, DisplayMode.Clock, payday: -1).Payday == 0, "Payday is clamped");
+        }
+
+        private static void VerifyReminderParsing(string folder)
+        {
+            string longText = new string('a', ReminderList.MaxTextLength + 5);
+            var list = new ReminderList(new[]
+            {
+                "  17:30 일일 보고 쓰기  ", "9:05\t아침", "퇴근-30 타임시트 입력", "출근+10 메일 확인", "퇴근+0 지금",
+                "출근-720 " + longText,
+                "# 10:00 주석", "", "17:30", "25:00 x", "10:60 x", "퇴근-721 x", "퇴근-1234 x", "퇴근- x", "퇴근30 x",
+                "퇴근*5 x", "점심-5 x", "출근+1a x", "아무 말"
+            });
+            Require(list.Count == 6, "Only well-formed reminder lines are read (got " + list.Count + ")");
+            var settings = new ClockSettings(Schedule.Default, DisplayMode.Clock);
+            DateTime date = D(2026, 11, 23);
+            List<ReminderOccurrence> today = list.Occurrences(settings, date.AddHours(12))
+                .Where(o => o.WorkDate == date && o.Due >= date.AddDays(-1) && o.Due < date.AddDays(1)).ToList();
+            Func<string, DateTime, string, bool> has = (text, due, describe) => today.Any(o =>
+                o.Reminder.Text == text && o.Due == due && o.Reminder.Describe() == describe);
+            Require(has("일일 보고 쓰기", date.Add(T(17, 30)), "17:30 알림"), "Clock reminder");
+            Require(has("아침", date.Add(T(9, 5)), "09:05 알림"), "Single-digit hour and tab separator");
+            Require(has("타임시트 입력", date.Add(T(17, 30)), "퇴근 30분 전"), "30 minutes before leaving");
+            Require(has("메일 확인", date.Add(T(9, 10)), "출근 10분 후"), "10 minutes after arriving");
+            Require(has("지금", date.Add(T(18, 0)), "퇴근 시각"), "At leaving time");
+            Require(has(longText.Substring(0, ReminderList.MaxTextLength), date.Add(T(9, 0)).AddMinutes(-720), "출근 720분 전"),
+                "Long text is cut and the largest offset is accepted");
+
+            Require(new ReminderList(Enumerable.Range(0, ReminderList.MaxReminders + 10).Select(i => "10:00 " + i)).Count ==
+                ReminderList.MaxReminders, "The reminder count is limited");
+
+            string root = Path.Combine(folder, "reminders-" + Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(root, "reminders.txt");
+            try
+            {
+                ReminderList loaded;
+                Require(ReminderList.TryLoad(path, out loaded) && loaded == ReminderList.Empty &&
+                    ReminderList.Load(path).Count == 0, "A missing reminder file is empty");
+                ReminderList.EnsureUserFile(path);
+                Require(File.Exists(path) && ReminderList.Load(path).Count == 0, "The template enables nothing");
+                File.WriteAllLines(path, File.ReadAllLines(path).Select(line =>
+                    line.StartsWith("#17", StringComparison.Ordinal) || line.StartsWith("#퇴근-30", StringComparison.Ordinal) ||
+                    line.StartsWith("#출근+10", StringComparison.Ordinal) ? line.Substring(1) : line).ToArray());
+                ReminderList.EnsureUserFile(path);
+                Require(ReminderList.Load(path).Count == 3, "Uncommented template examples are valid and are kept");
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    Require(!ReminderList.TryLoad(path, out loaded) && loaded == null,
+                        "A locked reminder file reports failure so it is retried");
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, true);
+            }
+        }
+
+        // The texts due at a moment, in due order.
+        private static void CheckDue(ReminderList list, ClockSettings settings, DateTime now, params string[] expected)
+        {
+            string actual = string.Join(",", list.DueAt(settings, HolidayCalendar.Builtin, now)
+                .Select(o => o.Reminder.Text).OrderBy(text => text, StringComparer.Ordinal).ToArray());
+            Require(actual == string.Join(",", expected),
+                "Reminders due at " + now.ToString("yyyy-MM-dd HH:mm:ss") + " (got " + actual + ")");
+        }
+
+        private static void VerifyReminderTimes()
+        {
+            HolidayCalendar builtin = HolidayCalendar.Builtin;
+            var list = new ReminderList(new[] { "퇴근-30 leave", "출근+10 start", "15:00 clock" });
+            var settings = new ClockSettings(Schedule.Default, DisplayMode.Clock);
+            DateTime monday = D(2026, 11, 23), tuesday = D(2026, 11, 24), saturday = D(2026, 11, 21);
+
+            CheckDue(list, settings, monday.Add(T(9, 10)).AddTicks(-1));
+            CheckDue(list, settings, monday.Add(T(9, 10)), "start");
+            CheckDue(list, settings, monday.Add(T(15, 0)), "clock");
+            CheckDue(list, settings, monday.Add(T(17, 30)), "leave");
+            CheckDue(list, settings, monday.Add(T(17, 40)), "leave");
+            CheckDue(list, settings, monday.Add(T(17, 40)).AddTicks(1));
+            foreach (DateTime dayOff in new[] { saturday, D(2026, 12, 25) })
+                foreach (TimeSpan time in new[] { T(9, 10), T(15, 0), T(17, 30) })
+                    CheckDue(list, settings, dayOff.Add(time));
+
+            ClockSettings morningOff = settings.WithOverride(DayOverride.Hours(monday, T(13, 30), T(18, 0)));
+            CheckDue(list, morningOff, monday.Add(T(9, 10)));
+            CheckDue(list, morningOff, monday.Add(T(13, 40)), "start");
+            CheckDue(list, morningOff, tuesday.Add(T(9, 10)), "start");
+            ClockSettings afternoonOff = settings.WithOverride(DayOverride.Hours(monday, T(9, 0), T(13, 30)));
+            CheckDue(list, afternoonOff, monday.Add(T(13, 0)), "leave");
+            CheckDue(list, afternoonOff, monday.Add(T(17, 30)));
+            ClockSettings rest = settings.WithOverride(DayOverride.Rest(monday));
+            foreach (TimeSpan time in new[] { T(9, 10), T(15, 0), T(17, 30) })
+                CheckDue(list, rest, monday.Add(time));
+            CheckDue(list, rest, tuesday.Add(T(15, 0)), "clock");
+            ClockSettings duty = settings.WithOverride(DayOverride.Hours(saturday, T(9, 0), T(18, 0)));
+            CheckDue(list, duty, saturday.Add(T(17, 30)), "leave");
+
+            ReminderOccurrence next = list.NextToday(settings, builtin, monday.Add(T(9, 0)));
+            Require(next != null && next.Reminder.Text == "start" && next.Due == monday.Add(T(9, 10)), "Next reminder today");
+            next = list.NextToday(settings, builtin, monday.Add(T(9, 10)));
+            Require(next != null && next.Reminder.Text == "clock", "A reminder already due is not the next one");
+            Require(list.NextToday(settings, builtin, monday.Add(T(17, 30))) == null &&
+                list.NextToday(settings, builtin, saturday.Add(T(8, 0))) == null, "No more reminders today or on a day off");
+            Require(list.DueAt(settings, builtin, monday.Add(T(15, 0))).Single().Key ==
+                list.DueAt(settings, builtin, monday.Add(T(15, 1))).Single().Key, "An occurrence keeps its key");
+
+            // Overnight: Friday 22:00 to Saturday 06:00 belongs to Friday.
+            var night = new ClockSettings(new Schedule(T(22, 0), T(6, 0)), DisplayMode.Clock);
+            var nightList = new ReminderList(new[] { "퇴근-30 leave", "출근-10 start", "01:00 clock" });
+            DateTime friday = D(2026, 11, 20);
+            CheckDue(nightList, night, friday.Add(T(21, 50)), "start");
+            CheckDue(nightList, night, saturday.Add(T(1, 0)), "clock");
+            CheckDue(nightList, night, saturday.Add(T(5, 30)), "leave");
+            CheckDue(nightList, night, saturday.Add(T(21, 50)));
+            CheckDue(nightList, night, D(2026, 11, 22).Add(T(1, 0)));
+            CheckDue(nightList, night, monday.Add(T(1, 0)));
+            CheckDue(nightList, night, monday.Add(T(21, 50)), "start");
+
+            // The offset itself crosses midnight.
+            var lateNight = new ClockSettings(new Schedule(T(23, 55), T(8, 0)), DisplayMode.Clock);
+            var after = new ReminderList(new[] { "출근+10 after" });
+            CheckDue(after, lateNight, saturday.Add(T(0, 5)), "after");
+            CheckDue(after, lateNight, saturday.Add(T(0, 15)), "after");
+            CheckDue(after, lateNight, D(2026, 11, 22).Add(T(0, 5)));
+            var early = new ClockSettings(new Schedule(T(18, 0), T(0, 10)), DisplayMode.Clock);
+            var before = new ReminderList(new[] { "퇴근-30 before" });
+            CheckDue(before, early, friday.Add(T(23, 40)), "before");
+            CheckDue(before, early, friday.Add(T(23, 50)), "before");
+            CheckDue(before, early, saturday.Add(T(23, 40)));
+        }
+
+        private static void VerifyCalendarSettings(string folder)
+        {
+            string path = Path.Combine(folder, "calendar-" + Guid.NewGuid().ToString("N") + ".txt");
+            var store = new SettingsFile(path);
+            try
+            {
+                // Save keeps only the override in force now, so this one is dated today.
+                DateTime today = DateTime.Today;
+                var original = new ClockSettings(Schedule.Default, DisplayMode.Payday, showOvertime: true, workDays: 0x3F,
+                    skipHolidays: false, payday: 31, todayOverride: DayOverride.Hours(today, T(10, 0), T(16, 0)));
+                store.Save(original);
+                string[] lines = File.ReadAllLines(path);
+                Require(lines.Length == 18 && lines[2] == "Payday" && lines[13] == "True" && lines[14] == "1111110" &&
+                    lines[15] == "False" && lines[16] == "31" && lines[17] == today.ToString("yyyy-MM-dd") + " 10:00-16:00",
+                    "Newer settings are saved on lines 14 to 18");
+                ClockSettings loaded = store.Load();
+                Require(loaded.ShowOvertime && loaded.WorkDays == 0x3F && !loaded.SkipHolidays && loaded.Payday == 31 &&
+                    loaded.Display == DisplayMode.Payday && loaded.TodayOverride != null &&
+                    loaded.TodayOverride.Date == today && !loaded.TodayOverride.Off &&
+                    loaded.TodayOverride.Start == T(10, 0) && loaded.TodayOverride.End == T(16, 0),
+                    "Newer settings round trip");
+                RequireSameExceptColor(loaded, original, "Calendar round trip");
+
+                store.Save(original.WithOverride(DayOverride.Rest(today)));
+                Require(store.Load().TodayOverride != null && store.Load().TodayOverride.Off, "A rest day round trips");
+                store.Save(original.WithOverride(DayOverride.Rest(today.AddDays(-1))));
+                Require(File.ReadAllLines(path)[17] == "" && store.Load().TodayOverride == null,
+                    "A stale override is not written back");
+
+                File.WriteAllLines(path, lines.Take(13));
+                ClockSettings old = store.Load();
+                Require(!old.ShowOvertime && old.WorkDays == WorkWeek.Default && old.SkipHolidays && old.Payday == 0 &&
+                    old.TodayOverride == null && old.Display == DisplayMode.Clock, "A thirteen-line file loads the defaults");
+
+                string[] broken = (string[])lines.Clone();
+                broken[13] = "yes";
+                broken[14] = "11111";
+                broken[15] = "maybe";
+                broken[16] = "abc";
+                broken[17] = "junk";
+                File.WriteAllLines(path, broken);
+                ClockSettings damaged = store.Load();
+                Require(!damaged.ShowOvertime && damaged.WorkDays == WorkWeek.Default && damaged.SkipHolidays &&
+                    damaged.Payday == 0 && damaged.TodayOverride == null && damaged.Display == DisplayMode.Clock &&
+                    damaged.Schedule.Start == T(9, 0), "Damaged newer values fall back without losing the schedule");
+                foreach (string badPayday in new[] { "-1", "32" })
+                {
+                    broken[16] = badPayday;
+                    File.WriteAllLines(path, broken);
+                    Require(store.Load().Payday == 0, "Payday out of range " + badPayday);
+                }
+                broken[14] = "0000000";
+                File.WriteAllLines(path, broken);
+                Require(store.Load().WorkDays == WorkWeek.Default, "A week without work days falls back");
+            }
+            finally { File.Delete(path); }
+        }
+
+        private static void VerifyCalendarDialog()
+        {
+            string[] dayKeys = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+            DayOverride change = DayOverride.Rest(DateTime.Today);
+            var initial = new ClockSettings(Schedule.Default, DisplayMode.Clock, showOvertime: true, workDays: 0x21,
+                skipHolidays: false, payday: 10, todayOverride: change);
+            ClockSettings stored = null;
+            using (var dialog = new ClockSettingsDialog(initial, null))
+            {
+                var days = dayKeys.Select(key => Find<CheckBox>(dialog, "WorkDay" + key)).ToArray();
+                var skip = Find<CheckBox>(dialog, "SkipHolidays");
+                var payday = Find<ComboBox>(dialog, "Payday");
+                var overtime = Find<CheckBox>(dialog, "ShowOvertime");
+                var display = Find<ComboBox>(dialog, "DisplayMode");
+                var feedback = Find<Label>(dialog, "Feedback");
+                Require(days.Select(box => box.Checked).SequenceEqual(new[] { true, false, false, false, false, true, false }) &&
+                    !skip.Checked && payday.Items.Count == 32 && payday.SelectedIndex == 10 && overtime.Checked,
+                    "The dialog shows the saved calendar settings");
+                dialog.StoreSettings = delegate(ClockSettings settings) { stored = settings; };
+                dialog.Shown += delegate
+                {
+                    days[0].Checked = days[5].Checked = false;
+                    dialog.AcceptButton.PerformClick();
+                    Require(stored == null && dialog.DialogResult == DialogResult.None && feedback.Text.Contains("근무 요일"),
+                        "Saving without any work day is refused");
+                    days[1].Checked = days[6].Checked = true;
+                    display.SelectedIndex = (int)DisplayMode.Payday;
+                    payday.SelectedIndex = 0;
+                    dialog.AcceptButton.PerformClick();
+                    Require(stored == null && dialog.DialogResult == DialogResult.None && feedback.Text.Contains("월급날"),
+                        "The D-day display needs a payday");
+                    payday.SelectedIndex = 25;
+                    skip.Checked = true;
+                    overtime.Checked = false;
+                    dialog.AcceptButton.PerformClick();
+                };
+                Require(dialog.ShowDialog() == DialogResult.OK, "Save did not close settings");
+            }
+            Require(stored != null && stored.WorkDays == (WorkWeek.Bit(DayOfWeek.Tuesday) | WorkWeek.Bit(DayOfWeek.Sunday)) &&
+                stored.SkipHolidays && stored.Payday == 25 && !stored.ShowOvertime && stored.Display == DisplayMode.Payday &&
+                stored.TodayOverride == change, "The dialog stores the calendar settings and keeps today's change");
+        }
+
+        // Contracts agreed for the next release; every failing check is listed.
+        private static void VerifyRegressions()
+        {
+            var failures = new List<string>();
+            Action<double, DisplayMode, string> overtime = (seconds, mode, expected) =>
+            {
+                string unit;
+                string actual = new Countdown(TimeSpan.Zero, 1, CountdownTarget.Leave, TimeSpan.FromSeconds(seconds))
+                    .AsOvertime().FormatTotal(mode, out unit);
+                if (actual != expected)
+                    failures.Add("Overtime " + mode + " after " + seconds + "s: expected " + expected + ", got " + actual);
+            };
+            overtime(10, DisplayMode.Minutes, "0");
+            overtime(90, DisplayMode.Minutes, "1");
+            overtime(60, DisplayMode.Hours, "0.0");
+            overtime(360, DisplayMode.Hours, "0.1");
+            overtime(660, DisplayMode.Hours, "0.1");
+            overtime(1.5, DisplayMode.Seconds, "1");
+            overtime(1.5, DisplayMode.Binary, "0b1");
+
+            var tabbed = new HolidayCalendar(new[] { "2027-03-15\t창립기념일", "-2027-05-05\t메모" });
+            if (tabbed.NameOn(D(2027, 3, 15)) != "창립기념일")
+                failures.Add("Tab-separated holiday: expected 창립기념일, got " + (tabbed.NameOn(D(2027, 3, 15)) ?? "null"));
+            if (tabbed.IsHoliday(D(2027, 5, 5)))
+                failures.Add("Tab-separated removal: expected 2027-05-05 removed, got " + tabbed.NameOn(D(2027, 5, 5)));
+            Require(failures.Count == 0, "Regressions:" + Environment.NewLine + string.Join(Environment.NewLine, failures.ToArray()));
         }
 
         [DllImport("user32.dll", EntryPoint = "SendMessageW")]

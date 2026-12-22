@@ -86,7 +86,7 @@ namespace OffClock
         private const string UserFileTemplate =
             "# 퇴근시계 휴일 목록 (저장하면 다음 확인 때 반영됩니다)\r\n" +
             "# 쉬는 날 추가: 한 줄에 날짜와 이름. 예) 2027-03-15 창립기념일\r\n" +
-            "# 기본 공휴일에 출근하면 앞에 -를 붙이세요. 예) -2027-06-03\r\n";
+            "# 기본 공휴일에 출근하면 앞에 -를 붙이세요. 예) -2027-05-05\r\n";
 
         private readonly Dictionary<DateTime, string> names = new Dictionary<DateTime, string>();
 
@@ -149,7 +149,8 @@ namespace OffClock
                 if (line.Length == 0 || line[0] == '#') continue;
                 bool drop = line[0] == '-';
                 if (drop) line = line.Substring(1).TrimStart();
-                int space = line.IndexOf(' ');
+                // Notepad users separate with tabs too.
+                int space = line.IndexOfAny(new[] { ' ', '\t' });
                 DateTime date;
                 if (!DateTime.TryParseExact(space < 0 ? line : line.Substring(0, space), "yyyy-MM-dd",
                     CultureInfo.InvariantCulture, DateTimeStyles.None, out date))

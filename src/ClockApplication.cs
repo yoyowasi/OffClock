@@ -404,10 +404,11 @@ namespace OffClock
             DateTime now = DateTime.Now;
             Schedule schedule = settings.ScheduleAt(now);
             LunchBreak lunch = schedule.Lunch;
+            DayOverride active = settings.ActiveOverride(now);
             Countdown countdown = settings.CountdownAt(now, holidays);
             string text = "출근 " + Schedule.Format(schedule.Start) + " – 퇴근 " + Schedule.Format(schedule.End) +
                 (lunch.Enabled ? "  ·  점심 " + Schedule.Format(lunch.Start) + "–" + Schedule.Format(lunch.End) : "") +
-                (settings.ActiveOverride(now) != null ? " (오늘만)" : "");
+                (active != null && !active.Off ? " (오늘만)" : "");
             if (countdown.Target == CountdownTarget.DayOff)
                 text += "\n쉬는 날 (" + countdown.DayOffName + ")";
             else
@@ -479,6 +480,8 @@ namespace OffClock
                 {
                     System.Diagnostics.Trace.WriteLine(automaticUpdate.Exception.GetBaseException().Message);
                     automaticUpdate = null;
+                    // Often the network is not up yet right after login: do not wait the full six hours.
+                    nextUpdateCheck = DateTime.UtcNow.AddMinutes(30);
                     return;
                 }
 
@@ -632,7 +635,10 @@ namespace OffClock
                             updated.SkipHolidays != settings.SkipHolidays ||
                             updated.Schedule.Start != settings.Schedule.Start || updated.Schedule.End != settings.Schedule.End ||
                             updated.Schedule.Lunch.Format() != settings.Schedule.Lunch.Format())
+                        {
                             reminder.Reset(DateTime.Now);
+                            pendingMilestone = Milestone.None;
+                        }
                         if (updated.AutoUpdate && !settings.AutoUpdate) nextUpdateCheck = DateTime.MinValue;
                         settings = updated;
                         UpdateTrayText();
