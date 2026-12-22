@@ -188,7 +188,9 @@ namespace OffClock
         public void Display(Countdown value, DisplayMode mode, long earned = 0, int? paydayDaysLeft = null)
         {
             if (value.Remaining == countdown.Remaining && value.Progress == countdown.Progress &&
-                value.Target == countdown.Target && value.Overtime == countdown.Overtime &&
+                // Overtime grows on every tick: repaint for it only while it is on screen.
+                value.Target == countdown.Target && (value.Overtime == countdown.Overtime || !showOvertime ||
+                    mode == DisplayMode.Earnings || mode == DisplayMode.Payday) &&
                 value.DayOffName == countdown.DayOffName && mode == display && earned == earnings &&
                 paydayDaysLeft == paydayDays)
                 return;

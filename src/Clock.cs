@@ -540,6 +540,8 @@ namespace OffClock
         public readonly TimeSpan Overtime;
         // Name of the day off (holiday, weekend...) when Target is DayOff.
         public readonly string DayOffName;
+        // Remaining holds time already passed (see AsOvertime), so totals round down instead of up.
+        private readonly bool elapsed;
         public bool Finished
         {
             get { return Target == CountdownTarget.DayOff || (Target == CountdownTarget.Leave && Remaining == TimeSpan.Zero); }
@@ -559,13 +561,14 @@ namespace OffClock
         }
 
         public Countdown(TimeSpan remaining, double progress, CountdownTarget target = CountdownTarget.Leave,
-            TimeSpan overtime = default(TimeSpan), string dayOffName = null)
+            TimeSpan overtime = default(TimeSpan), string dayOffName = null, bool elapsed = false)
         {
             Remaining = remaining;
             Progress = progress;
             Target = target;
             Overtime = overtime;
             DayOffName = dayOffName;
+            this.elapsed = elapsed;
         }
 
         public static Countdown DayOff(string name)
@@ -576,7 +579,7 @@ namespace OffClock
         // The overtime as a running count, so it formats like any other remaining time.
         public Countdown AsOvertime()
         {
-            return new Countdown(Overtime, Progress);
+            return new Countdown(Overtime, Progress, elapsed: true);
         }
 
         public string Seconds { get { return Remaining.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture); } }
@@ -589,6 +592,8 @@ namespace OffClock
             {
                 case DisplayMode.Hours:
                     unit = "시";
+                    // Whole ticks: a double would show exactly 6 minutes as 0.0.
+                    if (elapsed) return (Remaining.Ticks * 10 / TimeSpan.TicksPerHour / 10m).ToString("0.0", CultureInfo.InvariantCulture);
                     double hours = Math.Round(Remaining.TotalHours, 1, MidpointRounding.AwayFromZero);
                     if (hours == 0 && !Finished) return "<0.1";
                     return hours.ToString("0.0", CultureInfo.InvariantCulture);
@@ -613,13 +618,18 @@ namespace OffClock
                 default:
                     throw new ArgumentOutOfRangeException("mode");
             }
-            return Math.Ceiling(total).ToString("N0", CultureInfo.InvariantCulture);
+            return Whole(total).ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        private double Whole(double total)
+        {
+            return elapsed ? Math.Floor(total) : Math.Ceiling(total);
         }
 
         private string FormatSeconds(int radix, string prefix, out string unit)
         {
             unit = "초";
-            int seconds = (int)Math.Ceiling(Remaining.TotalSeconds);
+            int seconds = (int)Whole(Remaining.TotalSeconds);
             return prefix + Convert.ToString(seconds, radix).ToUpperInvariant();
         }
     }
